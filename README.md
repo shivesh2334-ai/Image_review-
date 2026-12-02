@@ -19,7 +19,15 @@ Open <http://127.0.0.1:4173>. Manual review, the teaching case and optional AI r
 3. For AI suggestions, enter a request or use a preset. Select the current frame or an eight-frame sweep. Confirm de-identification and processing approval before you send. Check each proposed marker against the original study.
 4. Use **Save marked frame** for a PNG or **Export review** for the request, last AI response and current annotations in JSON. Export before loading a new study.
 
-## Default AI model: MedGemma 1.5 4B (Google, open weights) via vLLM
+## Claude analysis and reporting
+
+Set `ANTHROPIC_API_KEY` in the server environment. With the key present, automatic mode selects Claude Haiku 5.5 and sends only the selected JPEG frames and review request to Anthropic. The resulting preliminary report contains findings, impression, limitations, and optional frame annotations. The viewer can download a text report or export structured JSON.
+
+Set `CLAUDE_MODEL` to override the default with another vision model supporting JSON structured outputs. Set `IMAGING_PROVIDER=medgemma` to explicitly use MedGemma, or `IMAGING_PROVIDER=claude` to select Claude even when its key is missing so the app reports that it is unavailable. Requests are never retried against a different provider.
+
+On Vercel, add `ANTHROPIC_API_KEY` and `IMAGING_REVIEW_ACCESS_TOKEN` as Production environment variables, then redeploy. Claude uses the Anthropic Messages API directly and does not require `IMAGING_MODEL_URL`. The access token is a separate code for approved reviewers. Use only de-identified images and requests approved for external model processing.
+
+## Alternative AI model: MedGemma 1.5 4B (Google, open weights) via vLLM
 
 By default, `server.mjs` targets **`google/medgemma-1.5-4b-it`** at `http://127.0.0.1:8000/v1/chat/completions` through `lib/medgemma-adapter.mjs`:
 
@@ -74,7 +82,7 @@ AI suggestions are preliminary and require clinician verification. Sampled frame
 
 ## Vercel
 
-Import the repository root as an Other project. The deployed viewer supports manual review and the PE teaching schematic. Vercel serves the viewer and forwards authorized AI requests to a separate model server. To enable hosted MedGemma, set these Production environment variables and redeploy:
+Import the repository root as an Other project. The deployed viewer supports manual review and the PE teaching schematic. Vercel serves the viewer and forwards authorized AI requests to a separate model server. For hosted MedGemma, set `IMAGING_PROVIDER=medgemma` and these Production environment variables, then redeploy:
 
 - `IMAGING_MODEL_URL` — externally reachable HTTPS URL ending in `/v1/chat/completions` for a vLLM service already serving MedGemma.
 - `IMAGING_MODEL_KEY` — model server bearer token, if required.

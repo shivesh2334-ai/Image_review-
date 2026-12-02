@@ -10,6 +10,7 @@
 <label id="reviewAccessRow" hidden>AI review access code <input id="reviewAccess" type="password" autocomplete="off"></label>
 <label><input id="consent" type="checkbox"> I confirm these images and the request are de-identified and approved for model processing.</label>
 <div class="row"><button class="primary" id="analyse">Run AI review</button><select id="sampling" aria-label="Frame sampling"><option value="current">Current frame</option><option value="sweep">Sample up to 8 frames</option></select></div><p id="status" class="status" role="status"></p>
+<div id="reportSection" hidden><h2>Preliminary AI report</h2><p id="report" class="status note"></p><button id="downloadReport">Download report</button></div>
 <h2>Annotations</h2><div class="row"><input type="text" id="label" placeholder="Label, e.g. Right pulmonary artery" aria-label="Annotation label"><select id="kind" aria-label="Annotation type"><option value="anatomy">Anatomy</option><option value="finding">Suspected finding</option></select><button id="mark" aria-pressed="false">Place marker</button></div>
 <ol id="marks"></ol><div class="row"><button id="export">Export review</button><button id="snapshot">Save marked frame</button></div><small>For clinician review. Use the original study and formal interpretation for patient care.</small></section></main>
 <script src="app.js"></script></html>

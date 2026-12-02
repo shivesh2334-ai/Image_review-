@@ -57,6 +57,8 @@ function list(){
  });
 }
 function reset(){
+ $('reportSection').hidden=true;
+ $('report').textContent='';
  serial++; if(url)URL.revokeObjectURL(url); url='';
  video.removeAttribute('src');video.load();
  media=null;frameReady=false;marks=[];review=null;placing=false;
@@ -117,6 +119,13 @@ canvas.onclick=e=>{
  $('mark').click();message('');list();draw();
 };
 function save(blob,name){const href=URL.createObjectURL(blob);const a=document.createElement('a');a.href=href;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(href),1000)}
+function formatReport(){
+ const model=review.model ? 'Model: '+review.model+'\n' : '';
+ return 'Preliminary AI imaging report\n'+model+'Sample times: '+review.frameTimes.map(clock).join(', ')+'\n\n'+review.summary+'\n\nLimitations\n'+review.limitations;
+}
+$('downloadReport').onclick=()=>{
+ if(review)save(new Blob([formatReport()],{type:'text/plain;charset=utf-8'}),'imaging-report.txt');
+};
 $('snapshot').onclick=()=>canvas.toBlob(b=>{if(b)save(b,'annotated-frame.png')});
 $('export').onclick=()=>save(new Blob([JSON.stringify({study:name,modality:$('modality').value,request:$('request').value,review,annotations:marks},null,2)],{type:'application/json'}),'imaging-review.json');
 $('analyse').onclick=async()=>{
@@ -140,9 +149,11 @@ $('analyse').onclick=async()=>{
   const response=await fetch('/api/review',{method:'POST',headers:{'Content-Type':'application/json',...(accessCode?{'X-Imaging-Review-Token':accessCode}:{})},body:JSON.stringify({request,modality:$('modality').value,frames,consent:true})});
   const result=await response.json().catch(()=>({error:'Start the included review server to enable AI review.'}));
   if(!response.ok)throw Error(result.error||'Review failed.');
-  review={summary:result.summary,limitations:result.limitations,frameTimes:frames.map(f=>f.time)};
+  review={summary:result.summary,limitations:result.limitations,report:result.report,provider:result.provider,model:result.model,frameTimes:frames.map(f=>f.time)};
+  $('report').textContent=formatReport();
+  $('reportSection').hidden=false;
   marks.push(...result.annotations.map(m=>({...m,time:frames[m.frame].time,source:'AI'})));
-  list();message(review.summary+'\n\nLimitations: '+review.limitations);
+  list();message('Preliminary report ready.');
  }catch(e){message(e.message)}finally{
   try{await seek(start)}catch{} busy=false;controls();draw();
  }
@@ -162,7 +173,7 @@ fetch('/api/config').then(r=>r.ok?r.json():null).then(cfg=>{
  aiConfig=cfg;
  $('reviewAccessRow').hidden=!cfg?.endpointConfigured||!cfg.accessTokenRequired;
  $('modelNote').textContent=cfg?.endpointConfigured
-  ? `AI review sends sampled images and your request to ${cfg.model}. Manual review stays in your browser.`
+  ? `AI review sends sampled images and your request to ${cfg.model}${cfg.provider==='claude'?' via Anthropic':''}. Manual review stays in your browser.`
   : 'AI review is unavailable until the model is configured. Manual review stays in your browser.';
 }).catch(()=>{
  $('modelNote').textContent='AI configuration could not be loaded. Manual review stays in your browser.';
