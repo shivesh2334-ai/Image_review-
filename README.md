@@ -19,6 +19,12 @@ Open <http://127.0.0.1:4173>. Manual review, the teaching case and optional AI r
 3. For AI suggestions, enter a request or use a preset. Select the current frame or an eight-frame sweep. Confirm de-identification and processing approval before you send. Check each proposed marker against the original study.
 4. Use **Save marked frame** for a PNG or **Export review** for the request, last AI response and current annotations in JSON. Export before loading a new study.
 
+## Cover burned-in patient identifiers
+
+Choose **Cover identifier** and tap opposite corners around each name, patient number, date or other identifying overlay. Leave a margin around the text. The viewer applies opaque covers locally at the same positions across the study. Covers are baked into sampled JPEGs and saved frame images; the original file is untouched. Use **Undo last cover** or **Clear covers** to adjust them.
+
+Scrub the video to account for overlays that move or appear intermittently. If adequate coverage would hide clinically important anatomy, use a de-identified export instead. Check the request and clinical context separately. This is a manual redaction tool and does not detect identifiers automatically.
+
 ## Claude analysis and reporting
 
 Set `ANTHROPIC_API_KEY` in the server environment. With the key present, automatic mode selects Claude Haiku 5.5 and sends only the selected JPEG frames and review request to Anthropic. The resulting preliminary report contains a summary, limitations, and up to ten frame annotations. The viewer can download a text report or export structured JSON.

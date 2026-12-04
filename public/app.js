@@ -7,19 +7,38 @@ const message=s=>{$('status').textContent=s};
 const clock=t=>Number(t).toFixed(2)+' s';
 const current=()=>media===video?video.currentTime:0;
 let aiConfig;
+let redactions=[], redacting=false, redactionStart=null;
 function controls(){
  const moving=media===video&&frameReady&&!busy;
  for(const id of ['back','next','time']) $(id).disabled=!moving;
  for(const id of ['mark','snapshot']) $(id).disabled=!media||!frameReady||busy;
  $('analyse').disabled=!media||!frameReady||busy||!aiConfig?.endpointConfigured;
+ $('redact').disabled=!frameReady||busy;
+ $('undoRedaction').disabled=!redactions.length||busy;
+ $('clearRedactions').disabled=!redactions.length||busy;
  $('file').disabled=busy; $('demo').disabled=busy;
+}
+function paintStudy(target,width,height){
+ target.drawImage(media,0,0,width,height);
+ target.fillStyle='#000';
+ for(const {left,top,right,bottom} of redactions){
+  const x=Math.max(0,Math.floor(left*width)-2);
+  const y=Math.max(0,Math.floor(top*height)-2);
+  const endX=Math.min(width,Math.ceil(right*width)+2);
+  const endY=Math.min(height,Math.ceil(bottom*height)+2);
+  target.fillRect(x,y,endX-x,endY-y);
+ }
 }
 function draw(){
  ctx.fillStyle='#080d12';ctx.fillRect(0,0,canvas.width,canvas.height);
  if(!media||!frameReady){
   ctx.fillStyle='#b1c1cf';ctx.font='22px system-ui';ctx.fillText('Load a study to begin',30,65);return;
  }
- ctx.drawImage(media,0,0,canvas.width,canvas.height);
+ paintStudy(ctx,canvas.width,canvas.height);
+ if(redactionStart){
+  ctx.strokeStyle='#82dfdc';ctx.lineWidth=2;ctx.beginPath();
+  ctx.arc(redactionStart.x*canvas.width,redactionStart.y*canvas.height,5,0,2*Math.PI);ctx.stroke();
+ }
  for(const m of marks.filter(m=>Math.abs(m.time-current())<Math.max(frameSeconds/2,0.018))){
   const x=m.x*canvas.width,y=m.y*canvas.height;
   ctx.font='bold '+Math.max(13,canvas.width/48)+'px system-ui';
@@ -47,7 +66,7 @@ function list(){
  marks.forEach((m,i)=>{
   const li=document.createElement('li');li.className=m.kind==='finding'?'finding':'tag';
   const jump=document.createElement('button');jump.textContent=clock(m.time);
-  jump.onclick=()=>{if(!busy) seek(m.time).catch(e=>message(e.message))};
+  jump.onclick=()=>{if(!busy)moveFrame(m.time)};
   const label=document.createTextNode(' '+m.label+' · '+m.source+' ');
   const edit=document.createElement('button');edit.textContent='Rename';
   edit.onclick=()=>{const value=prompt('Annotation label',m.label)?.trim();if(value){m.label=value.slice(0,120);list();draw()}};
@@ -56,6 +75,9 @@ function list(){
  });
 }
 function reset(){
+ redactions=[];
+ stopRedaction();
+ updateRedactions();
  $('reportSection').hidden=true;
  $('report').textContent='';
  serial++; if(url)URL.revokeObjectURL(url); url='';
@@ -189,22 +211,67 @@ $('file').onchange=async()=>{
   message(error.message);
  }
 };
-$('time').onchange=e=>seek(Number(e.target.value)).catch(e=>message(e.message));
-$('back').onclick=()=>seek(current()-frameSeconds).catch(e=>message(e.message));
-$('next').onclick=()=>seek(current()+frameSeconds).catch(e=>message(e.message));
-document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>{$('request').value=b.dataset.prompt;$('request').focus()});
+function invalidateConsent(){$('consent').checked=false;}
+function stopRedaction(){
+ redacting=false;redactionStart=null;
+ $('redact').setAttribute('aria-pressed','false');
+ $('redact').textContent='Cover identifier';
+}
+function updateRedactions(){
+ invalidateConsent();
+ $('redactionCount').textContent=redactions.length ? redactions.length+' redaction(s) applied to every frame.' : '';
+ controls();draw();
+}
+function moveFrame(time){
+ stopRedaction();invalidateConsent();draw();
+ seek(time).catch(e=>message(e.message));
+}
+$('time').onchange=e=>moveFrame(Number(e.target.value));
+$('back').onclick=()=>moveFrame(current()-frameSeconds);
+$('next').onclick=()=>moveFrame(current()+frameSeconds);
+for(const id of ['modality','request','clinicalContext','sampling'])$(id).addEventListener('input',invalidateConsent);
+document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>{
+ $('request').value=b.dataset.prompt;invalidateConsent();$('request').focus();
+});
+$('redact').onclick=()=>{
+ if(redacting){stopRedaction();message('');draw();return}
+ if(placing)$('mark').click();
+ redacting=true;
+ $('redact').textContent='Cancel redaction';
+ $('redact').setAttribute('aria-pressed','true');
+ message('Tap one corner of the identifier, then tap the opposite corner.');
+};
+$('undoRedaction').onclick=()=>{
+ redactions.pop();stopRedaction();updateRedactions();
+};
+$('clearRedactions').onclick=()=>{
+ redactions=[];stopRedaction();updateRedactions();
+};
 $('mark').onclick=()=>{
  if(!placing&&!$('label').value.trim()){message('Enter a label before placing a marker.');$('label').focus();return}
+ stopRedaction();draw();
  placing=!placing;$('mark').setAttribute('aria-pressed',String(placing));$('mark').textContent=placing?'Cancel marker':'Place marker';
  if(placing)message('Select a point on the image.');
 };
 canvas.onclick=e=>{
- if(!placing||!media||busy)return;
+ if((!placing&&!redacting)||!media||busy)return;
  const r=canvas.getBoundingClientRect();
  const scale=Math.min(r.width/canvas.width,r.height/canvas.height);
  const w=canvas.width*scale,h=canvas.height*scale;
  const x=(e.clientX-r.left-(r.width-w)/2)/w,y=(e.clientY-r.top-(r.height-h)/2)/h;
  if(x<0||x>1||y<0||y>1)return;
+ if(redacting){
+  if(!redactionStart){
+   redactionStart={x,y};message('Tap the opposite corner.');draw();return;
+  }
+  const left=Math.min(x,redactionStart.x),right=Math.max(x,redactionStart.x);
+  const top=Math.min(y,redactionStart.y),bottom=Math.max(y,redactionStart.y);
+  if((right-left)*canvas.width<3||(bottom-top)*canvas.height<3){
+   message('Choose an opposite corner that covers the whole identifier.');return;
+  }
+  redactions.push({left,top,right,bottom});
+  stopRedaction();updateRedactions();message('Identifier covered. Check all frames for other identifiers.');return;
+ }
  const label=$('label').value.trim().slice(0,120);
  if(!label){message('Enter an annotation label.');return}
  marks.push({x,y,time:current(),label,kind:$('kind').value,source:'Manual'});
@@ -221,6 +288,7 @@ $('downloadReport').onclick=()=>{
 $('snapshot').onclick=()=>canvas.toBlob(b=>{if(b)save(b,'annotated-frame.png')});
 $('export').onclick=()=>save(new Blob([JSON.stringify({study:name,modality:$('modality').value,request:$('request').value,review,annotations:marks},null,2)],{type:'application/json'}),'imaging-review.json');
 $('analyse').onclick=async()=>{
+ if(redacting)return message('Finish or cancel the current redaction before AI review.');
  if(!$('consent').checked)return message('Confirm de-identification and approval before AI review.');
  const accessCode=$('reviewAccess').value.trim();
  if(aiConfig?.accessTokenRequired&&!accessCode)return message('Enter the AI review access code.');
@@ -234,7 +302,7 @@ $('analyse').onclick=async()=>{
    const w=media===video?video.videoWidth:media.naturalWidth,h=media===video?video.videoHeight:media.naturalHeight;
    const copy=document.createElement('canvas'),ratio=Math.min(1,768/Math.max(w,h));
    copy.width=Math.max(1,Math.round(w*ratio));copy.height=Math.max(1,Math.round(h*ratio));
-   copy.getContext('2d').drawImage(media,0,0,copy.width,copy.height);
+   paintStudy(copy.getContext('2d'),copy.width,copy.height);
    frames.push({time:current(),image:copy.toDataURL('image/jpeg',.78)});
   }
   message('Reviewing '+frames.length+' selected image(s)…');
