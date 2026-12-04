@@ -1,8 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const canvas=$('viewer'), ctx=canvas.getContext('2d');
-const video=document.createElement('video');
-video.muted=true; video.preload='auto';
+let video, cancelLoad=()=>{};
 let media=null,url='',name='',marks=[],review=null,placing=false,busy=false,frameSeconds=1/30, frameReady=false, seekQueue=Promise.resolve(), serial=0;
 const message=s=>{$('status').textContent=s};
 const clock=t=>Number(t).toFixed(2)+' s';
@@ -60,41 +59,134 @@ function reset(){
  $('reportSection').hidden=true;
  $('report').textContent='';
  serial++; if(url)URL.revokeObjectURL(url); url='';
- video.removeAttribute('src');video.load();
+ cancelLoad();
+ if(video){video.removeAttribute('src');video.load();video=null;}
  media=null;frameReady=false;marks=[];review=null;placing=false;
  $('mark').setAttribute('aria-pressed','false');$('mark').textContent='Place marker';
- $('position').textContent='Still image';$('time').value=0;list();controls();draw();
+ $('position').textContent='No study';$('time').value=0;$('time').max=0;list();controls();draw();
 }
 function size(w,h){const ratio=Math.min(1,1100/Math.max(w,h));canvas.width=Math.max(1,Math.round(w*ratio));canvas.height=Math.max(1,Math.round(h*ratio))}
 function seek(t){
  const revision=serial;
  const task=seekQueue.catch(()=>{}).then(()=>new Promise((resolve,reject)=>{
   if(revision!==serial||media!==video||!Number.isFinite(video.duration)||video.readyState<2)return resolve();
+  const source=video;
   const target=Math.max(0,Math.min(video.duration-0.001,t));
   if(Math.abs(target-video.currentTime)<0.0005){draw();return resolve()}
-  const tidy=()=>{clearTimeout(timeout);video.removeEventListener('seeked',done)};
+  const tidy=()=>{clearTimeout(timeout);source.removeEventListener('seeked',done)};
   const done=()=>{tidy();if(revision===serial){$('time').value=video.currentTime;draw()}resolve()};
   const timeout=setTimeout(()=>{tidy();reject(Error('Frame seek timed out.'))},3500);
-  video.addEventListener('seeked',done,{once:true});video.currentTime=target;
+  source.addEventListener('seeked',done,{once:true});source.currentTime=target;
  }));
  seekQueue=task;return task;
 }
-$('file').onchange=()=>{
- const file=$('file').files[0];if(!file)return;reset();name=file.name;url=URL.createObjectURL(file);
- const revision=serial;message('Loading study…');
- const failed=()=>{if(revision===serial){reset();message('Unable to open this file. Try MP4, WebM, JPEG or PNG.')}};
- if(file.type.startsWith('video/')||/\.(mp4|webm|mov)$/i.test(name)){
-  media=video; frameSeconds=1/30;
-  video.onerror=failed;
-  video.onloadeddata=()=>{
+const videoTypes=new Map([
+ ['mov','video/quicktime'],['qt','video/quicktime'],['mp4','video/mp4'],['m4v','video/mp4'],
+ ['webm','video/webm'],['ogv','video/ogg'],['3gp','video/3gpp'],['3g2','video/3gpp2'],
+ ['avi','video/x-msvideo'],['mkv','video/x-matroska'],['mpg','video/mpeg'],['mpeg','video/mpeg']
+]);
+const stillTypes=new Map([
+ ['jpg','image/jpeg'],['jpeg','image/jpeg'],['jfif','image/jpeg'],['png','image/png'],
+ ['webp','image/webp'],['bmp','image/bmp'],['gif','image/gif'],['avif','image/avif'],
+ ['heic','image/heic'],['heif','image/heif'],['tif','image/tiff'],['tiff','image/tiff']
+]);
+const exportHint='Export a de-identified MP4 (H.264), JPEG or PNG from your imaging viewer.';
+async function identifyMedia(file){
+ const ext=file.name.toLowerCase().split('.').pop();
+ const bytes=new Uint8Array(await file.slice(0,132).arrayBuffer());
+ const ascii=(start,end)=>String.fromCharCode(...bytes.subarray(start,end));
+ if(['dcm','dicom','ima'].includes(ext)||ascii(128,132)==='DICM'){
+  throw Error('Native DICOM requires a DICOM viewer. '+exportHint);
+ }
+ if(['pdf','zip','nii','gz'].includes(ext)||ascii(0,5)==='%PDF-'||ascii(0,2)==='PK'){
+  throw Error('This file is a document, archive or volume. '+exportHint);
+ }
+ let type=videoTypes.get(ext)||stillTypes.get(ext);
+ const atom=ascii(4,8),brand=ascii(8,12);
+ if(atom==='ftyp'&&!type){
+  if(brand==='avif'||brand==='avis')type='image/avif';
+  else if(['heic','heix','mif1','msf1'].includes(brand))type='image/heic';
+  else type=brand==='qt  '?'video/quicktime':'video/mp4';
+ }
+ if(!type&&['moov','mdat','wide'].includes(atom))type='video/quicktime';
+ if(!type&&bytes[0]===255&&bytes[1]===216&&bytes[2]===255)type='image/jpeg';
+ if(!type&&bytes[0]===137&&ascii(1,4)==='PNG')type='image/png';
+ type ||= file.type;
+ if(!/^(video|image)\//.test(type)||type==='image/svg+xml'){
+  throw Error('Unsupported imaging file format. '+exportHint);
+ }
+ const types=[type];
+ if(type==='video/quicktime'||atom==='ftyp'&&type.startsWith('video/')){
+  types.push(type==='video/quicktime'?'video/mp4':'video/quicktime');
+ }
+ return types;
+}
+function loadMedia(file,type){
+ return new Promise((resolve,reject)=>{
+  const isVideo=type.startsWith('video/');
+  const source=isVideo?document.createElement('video'):new Image();
+  const objectUrl=URL.createObjectURL(file.type===type?file:file.slice(0,file.size,type));
+  const cleanup=()=>{
+   clearTimeout(timer);
+   source.onloadeddata=source.onload=source.onerror=null;
+   cancelLoad=()=>{};
+  };
+  const fail=(error)=>{
+   cleanup();
+   URL.revokeObjectURL(objectUrl);
+   if(isVideo){source.removeAttribute('src');source.load();}
+   reject(error);
+  };
+  const ready=()=>{
+   if(isVideo&&(!source.videoWidth||!Number.isFinite(source.duration)||source.duration<=0)){
+    return fail(Error('No seekable video track.'));
+   }
+   cleanup();
+   resolve({source,objectUrl});
+  };
+  const timer=setTimeout(()=>fail(Error('Media load timed out.')),12000);
+  cancelLoad=()=>fail(Error('Media load canceled.'));
+  source.onerror=()=>fail(Error('Media decoder rejected this file.'));
+  if(isVideo){
+   source.muted=true;source.playsInline=true;source.preload='auto';source.onloadeddata=ready;
+  }else source.onload=ready;
+  source.src=objectUrl;
+ });
+}
+$('file').onchange=async()=>{
+ const file=$('file').files[0];
+ $('file').value='';
+ if(!file)return;
+ reset();
+ const revision=serial;
+ message('Loading study…');
+ $('frameNote').textContent='Opening '+file.name;
+ try{
+  if(!file.size)throw Error('This file is empty.');
+  const types=await identifyMedia(file);
+  for(const type of types){
    if(revision!==serial)return;
-   if(!Number.isFinite(video.duration)||video.duration<=0)return failed();
-   size(video.videoWidth,video.videoHeight);frameReady=true;$('time').max=video.duration;
-   $('frameNote').textContent='Frame buttons step by approximately 33 ms. Timestamps refer to the video.';
-   message('');controls();draw();
-  };video.src=url;
- }else{
-  const im=new Image();media=im;im.onload=()=>{if(revision!==serial)return;size(im.naturalWidth,im.naturalHeight);frameReady=true;$('frameNote').textContent='Still image';message('');controls();draw()};im.onerror=failed;im.src=url;
+   let loaded;
+   try{loaded=await loadMedia(file,type)}catch{continue}
+   if(revision!==serial){URL.revokeObjectURL(loaded.objectUrl);return;}
+   name=file.name;media=loaded.source;url=loaded.objectUrl;
+   if(type.startsWith('video/')){
+    video=media;frameSeconds=1/30;
+    size(video.videoWidth,video.videoHeight);$('time').max=video.duration;
+    $('frameNote').textContent='Video loaded. Frame buttons step by approximately 33 ms.';
+   }else{
+    size(media.naturalWidth,media.naturalHeight);
+    $('frameNote').textContent='Still image loaded.';
+   }
+   frameReady=true;message('');controls();draw();return;
+  }
+  throw Error(types[0].startsWith('video/')
+   ? 'This browser could not decode the video. Try another browser or export it as MP4 using H.264 video.'
+   : 'This browser could not decode the image. Export it as JPEG or PNG.');
+ }catch(error){
+  if(revision!==serial)return;
+  $('frameNote').textContent='Select another file to continue.';
+  message(error.message);
  }
 };
 $('time').onchange=e=>seek(Number(e.target.value)).catch(e=>message(e.message));
