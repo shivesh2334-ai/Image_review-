@@ -9,5 +9,8 @@
     "build": "node --check server.mjs && node --check lib/medgemma-adapter.mjs && node --check public/app.js",
     "lint": "node --check server.mjs && node --check lib/medgemma-adapter.mjs && node --check public/app.js",
     "test": "node --test"
+  },
+  "dependencies": {
+    "@vercel/analytics": "^2.0.1"
   }
 }
