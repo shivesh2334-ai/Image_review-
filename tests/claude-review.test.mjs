@@ -61,7 +61,9 @@ test('an eight-frame result preserves asymmetric fractions and rejects invalid c
 test('refusals stay marker-free and malformed reports are rejected', () => {
  const report = {summary:'De-identify and resubmit the images. '+ending,limitations:'Burned-in identifiers.',annotations:[]};
  assert.deepEqual(parseClaudeReview(responseFor(report),1),report);
- assert.throws(()=>parseClaudeReview(responseFor({...report,summary:'Missing disclaimer.'}),1));
+ assert.equal(parseClaudeReview(responseFor({...report,summary:'De-identify and resubmit the images.'}),1).summary,
+  'De-identify and resubmit the images.\n\n'+ending);
  assert.throws(()=>parseClaudeReview(responseFor({...report,diagnosis:'Unexpected field'}),1));
- assert.throws(()=>parseClaudeReview({...responseFor(report),stop_reason:'max_tokens'},1));
+ assert.throws(()=>parseClaudeReview({...responseFor(report),stop_reason:'max_tokens'},1),/ran out of space/);
+ assert.throws(()=>parseClaudeReview({...responseFor(report),stop_reason:'refusal'},1),/declined/);
 });
