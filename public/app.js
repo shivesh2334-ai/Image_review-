@@ -140,23 +140,27 @@ async function identifyMedia(file){
  if(['pdf','zip','nii','gz'].includes(ext)||ascii(0,5)==='%PDF-'||ascii(0,2)==='PK'){
   throw Error('This file is a document, archive or volume. '+exportHint);
  }
- let type=videoTypes.get(ext)||stillTypes.get(ext);
+ const extensionType=videoTypes.get(ext)||stillTypes.get(ext);
  const atom=ascii(4,8),brand=ascii(8,12);
- if(atom==='ftyp'&&!type){
-  if(brand==='avif'||brand==='avis')type='image/avif';
-  else if(['heic','heix','mif1','msf1'].includes(brand))type='image/heic';
-  else type=brand==='qt  '?'video/quicktime':'video/mp4';
- }
- if(!type&&['moov','mdat','wide'].includes(atom))type='video/quicktime';
- if(!type&&bytes[0]===255&&bytes[1]===216&&bytes[2]===255)type='image/jpeg';
- if(!type&&bytes[0]===137&&ascii(1,4)==='PNG')type='image/png';
- type ||= file.type;
+ let detected='';
+ if(bytes[0]===255&&bytes[1]===216&&bytes[2]===255)detected='image/jpeg';
+ else if(bytes[0]===137&&ascii(1,4)==='PNG')detected='image/png';
+ else if(ascii(0,4)==='RIFF'&&ascii(8,12)==='WEBP')detected='image/webp';
+ else if(ascii(0,4)==='RIFF'&&ascii(8,12)==='AVI ')detected='video/x-msvideo';
+ else if(ascii(0,6)==='GIF87a'||ascii(0,6)==='GIF89a')detected='image/gif';
+ else if(atom==='ftyp'){
+  if(['avif','avis'].includes(brand))detected='image/avif';
+  else if(['heic','heix','hevc','hevx','mif1','msf1'].includes(brand))detected='image/heic';
+  else detected=brand==='qt  '?'video/quicktime':(extensionType?.startsWith('video/')?extensionType:'video/mp4');
+ }else if(['moov','mdat','wide'].includes(atom))detected='video/quicktime';
+ const type=detected||extensionType||file.type;
  if(!/^(video|image)\//.test(type)||type==='image/svg+xml'){
   throw Error('Unsupported imaging file format. '+exportHint);
  }
  const types=[type];
  if(type==='video/quicktime'||atom==='ftyp'&&type.startsWith('video/')){
-  types.push(type==='video/quicktime'?'video/mp4':'video/quicktime');
+  const alternative=type==='video/quicktime'?'video/mp4':'video/quicktime';
+  types.push(alternative);
  }
  return types;
 }
@@ -165,29 +169,54 @@ function loadMedia(file,type){
   const isVideo=type.startsWith('video/');
   const source=isVideo?document.createElement('video'):new Image();
   const objectUrl=URL.createObjectURL(file.type===type?file:file.slice(0,file.size,type));
+  const loadFrame=$('loadVideoFrame');
+  let timer,settled=false;
   const cleanup=()=>{
+   settled=true;
    clearTimeout(timer);
-   source.onloadeddata=source.onload=source.onerror=null;
+   source.onloadeddata=source.onloadedmetadata=source.oncanplay=source.onplaying=source.onload=source.onerror=null;
+   loadFrame.hidden=true;
+   loadFrame.onclick=null;
    cancelLoad=()=>{};
   };
   const fail=(error)=>{
+   if(settled)return;
    cleanup();
    URL.revokeObjectURL(objectUrl);
    if(isVideo){source.removeAttribute('src');source.load();}
    reject(error);
   };
   const ready=()=>{
+   if(settled||isVideo&&source.readyState<2)return;
    if(isVideo&&(!source.videoWidth||!Number.isFinite(source.duration)||source.duration<=0)){
     return fail(Error('No seekable video track.'));
    }
    cleanup();
+   if(isVideo)source.pause();
    resolve({source,objectUrl});
   };
-  const timer=setTimeout(()=>fail(Error('Media load timed out.')),12000);
+  const waitForDecode=()=>{timer=setTimeout(()=>fail(Error('Media load timed out.')),12000)};
+  waitForDecode();
   cancelLoad=()=>fail(Error('Media load canceled.'));
   source.onerror=()=>fail(Error('Media decoder rejected this file.'));
   if(isVideo){
-   source.muted=true;source.playsInline=true;source.preload='auto';source.onloadeddata=ready;
+   source.muted=true;source.playsInline=true;source.preload='auto';
+   source.onloadeddata=source.oncanplay=source.onplaying=ready;
+   source.onloadedmetadata=()=>{
+    if(!source.videoWidth||!Number.isFinite(source.duration)||source.duration<=0){
+     return fail(Error('No seekable video track.'));
+    }
+    ready();
+    if(settled)return;
+    clearTimeout(timer);
+    loadFrame.hidden=false;
+    $('frameNote').textContent='If the preview does not appear, select Load first frame.';
+    loadFrame.onclick=()=>{
+     if(settled)return;
+     clearTimeout(timer);waitForDecode();
+     source.play().then(ready,()=>fail(Error('The browser blocked video playback.')));
+    };
+   };
   }else source.onload=ready;
   source.src=objectUrl;
  });
