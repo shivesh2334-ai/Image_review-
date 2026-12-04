@@ -21,11 +21,13 @@ Open <http://127.0.0.1:4173>. Manual review, the teaching case and optional AI r
 
 ## Claude analysis and reporting
 
-Set `ANTHROPIC_API_KEY` in the server environment. With the key present, automatic mode selects Claude Haiku 5.5 and sends only the selected JPEG frames and review request to Anthropic. The resulting preliminary report contains findings, impression, limitations, and optional frame annotations. The viewer can download a text report or export structured JSON.
+Set `ANTHROPIC_API_KEY` in the server environment. With the key present, automatic mode selects Claude Haiku 5.5 and sends only the selected JPEG frames and review request to Anthropic. The resulting preliminary report contains a summary, limitations, and up to ten frame annotations. The viewer can download a text report or export structured JSON.
 
 Set `CLAUDE_MODEL` to override the default with another vision model supporting JSON structured outputs. Set `IMAGING_PROVIDER=medgemma` to explicitly use MedGemma, or `IMAGING_PROVIDER=claude` to select Claude even when its key is missing so the app reports that it is unavailable. Requests are never retried against a different provider.
 
 On Vercel, add `ANTHROPIC_API_KEY` and `IMAGING_REVIEW_ACCESS_TOKEN` as Production environment variables, then redeploy. Claude uses the Anthropic Messages API directly and does not require `IMAGING_MODEL_URL`. The access token is a separate code for approved reviewers. Use only de-identified images and requests approved for external model processing.
+
+For the Claude review protocol and coordinate checks, see [Claude validation](docs/claude-validation.md).
 
 ## Alternative AI model: MedGemma 1.5 4B (Google, open weights) via vLLM
 

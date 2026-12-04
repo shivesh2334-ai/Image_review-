@@ -146,10 +146,10 @@ $('analyse').onclick=async()=>{
    frames.push({time:current(),image:copy.toDataURL('image/jpeg',.78)});
   }
   message('Reviewing '+frames.length+' selected image(s)…');
-  const response=await fetch('/api/review',{method:'POST',headers:{'Content-Type':'application/json',...(accessCode?{'X-Imaging-Review-Token':accessCode}:{})},body:JSON.stringify({request,modality:$('modality').value,frames,consent:true})});
+  const response=await fetch('/api/review',{method:'POST',headers:{'Content-Type':'application/json',...(accessCode?{'X-Imaging-Review-Token':accessCode}:{})},body:JSON.stringify({request,context:$('clinicalContext').value.trim(),modality:$('modality').value,frames,consent:true})});
   const result=await response.json().catch(()=>({error:'Start the included review server to enable AI review.'}));
   if(!response.ok)throw Error(result.error||'Review failed.');
-  review={summary:result.summary,limitations:result.limitations,report:result.report,provider:result.provider,model:result.model,frameTimes:frames.map(f=>f.time)};
+  review={summary:result.summary,limitations:result.limitations,report:result.report,provider:result.provider??aiConfig?.provider,model:result.model??aiConfig?.model,frameTimes:frames.map(f=>f.time)};
   $('report').textContent=formatReport();
   $('reportSection').hidden=false;
   marks.push(...result.annotations.map(m=>({...m,time:frames[m.frame].time,source:'AI'})));
